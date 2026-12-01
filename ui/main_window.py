@@ -781,6 +781,11 @@ class MainWindow(QMainWindow):
 
         # Show confirmation
         countdown = self.typer.config.countdown_seconds
+        stop_instruction = (
+            "Press ESC at any time to emergency stop."
+            if self.hotkey_manager.active
+            else "Use FakePaste's Stop button to stop typing (global ESC is unavailable)."
+        )
         reply = QMessageBox.information(
             self, "Ready to Type",
             f"After clicking OK, you have {countdown} seconds to:\n\n"
@@ -788,11 +793,7 @@ class MainWindow(QMainWindow):
             f"2. Place your cursor where you want to type\n\n"
             f"Text length: {len(text):,} characters\n"
             f"Estimated time: {self._format_time(self.typer.estimate_completion_time(text))}\n\n"
-            (
-                "Press ESC at any time to emergency stop."
-                if self.hotkey_manager.active
-                else "Use FakePaste's Stop button to stop typing (global ESC is unavailable)."
-            ),
+            + stop_instruction,
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
         )
 
