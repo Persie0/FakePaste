@@ -1,6 +1,6 @@
 # FakePaste 🎹
 
-**Realistic human-like typing simulator for Windows**
+**Realistic human-like typing simulator for Windows and Linux**
 
 FakePaste simulates natural, human-like typing into any application. Paste your text, press Start, switch to any window, and watch it type as if a real person were at the keyboard — complete with realistic speed variations, hesitations, and even occasional typos with corrections.
 
@@ -44,7 +44,12 @@ FakePaste simulates natural, human-like typing into any application. Paste your 
 - 🌙 Premium dark mode interface
 - 📋 Settings auto-saved on close
 - ⚠️ Pre-start reminder to place cursor
-- 🖥 Runs on Windows 10/11
+- 🖥 Windows 10/11 and Linux (X11/Wayland)
+
+### Platform support
+- **Windows:** `pynput` keyboard input and global ESC hotkey.
+- **Linux X11:** `pynput` keyboard input and global ESC hotkey.
+- **Linux Wayland:** `ydotool` keyboard input. Wayland does not allow ordinary apps to listen for unrestricted global hotkeys, so use the Stop button in FakePaste.
 
 ---
 
@@ -52,20 +57,40 @@ FakePaste simulates natural, human-like typing into any application. Paste your 
 
 ### Prerequisites
 - Python 3.10+ (for running from source)
-- Windows 10 or 11
+- Windows 10/11 or Linux
+- On Linux Wayland: `ydotool` and its running user service (see below)
 
 ### Install from Source
 
 ```bash
-# Clone / download the project
+# Clone the project
+git clone https://github.com/Persie0/FakePaste.git
 cd FakePaste
 
-# Install dependencies
-pip install -r requirements.txt
+# Install Python dependencies
+python -m pip install -r requirements.txt
 
 # Run
 python main.py
 ```
+
+### Linux Wayland setup (CachyOS / Arch Linux)
+
+Wayland blocks the keyboard injection method used by `pynput`. FakePaste uses `ydotool` instead:
+
+```bash
+sudo pacman -S ydotool
+sudo usermod -aG input "$USER"
+systemctl --user enable --now ydotool.service
+```
+
+Log out and back in after adding your user to the `input` group. Then verify that the daemon works by focusing a text field and running:
+
+```bash
+ydotool type "FakePaste test"
+```
+
+The Arch `ydotool` package supplies the uinput udev rule. If `/dev/uinput` is unavailable or permission is denied, check that rule and your `input` group membership. Do not run FakePaste with `sudo`.
 
 ### Run the Standalone EXE
 
@@ -132,7 +157,8 @@ FakePaste/
 │   └── styles.py        # Dark mode stylesheet
 ├── utils/
 │   ├── settings.py      # Settings persistence
-│   └── hotkeys.py       # Global hotkey manager
+│   ├── hotkeys.py       # Global hotkey manager
+│   └── keyboard_backend.py # Platform keyboard input
 ├── build.py             # PyInstaller build script
 ├── installer.iss        # Inno Setup installer script
 ├── requirements.txt     # Python dependencies
@@ -143,9 +169,9 @@ FakePaste/
 
 ## ⚠️ Important Notes
 
-- **ESC Key**: While FakePaste is typing, the ESC key globally stops all typing immediately.
+- **ESC Key**: On Windows and X11, ESC globally stops typing. On Wayland, use FakePaste's Stop button because global key listening is restricted.
 - **Target App**: Make sure to click on the target application and place your cursor **during the countdown**.
-- **Admin Rights**: No admin rights are required for normal text typing. Some protected applications may block simulated input.
+- **Permissions**: Windows and X11 typing do not normally require admin rights. On Linux Wayland, `ydotoold` needs access to `/dev/uinput`; configure the `input` group instead of running FakePaste as root. Some protected applications may still block synthetic input.
 - **Unicode**: Supports Unicode characters and emojis (dependent on the target application's support).
 
 ---
