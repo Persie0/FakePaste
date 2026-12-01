@@ -29,6 +29,7 @@ from utils.settings import (
     config_to_dict
 )
 from utils.hotkeys import HotkeyManager
+from utils.keyboard_backend import KeyboardBackendError
 from ui.styles import COLORS
 
 
@@ -42,6 +43,7 @@ class SignalBridge(QObject):
     char_typed = pyqtSignal(str, int, int)
     stats_updated = pyqtSignal(object)
     typing_completed = pyqtSignal(object)
+    typing_error = pyqtSignal(str)
 
 
 # ─── Animated Glowing Progress Bar ──────────────────────────────
@@ -729,6 +731,7 @@ class MainWindow(QMainWindow):
         self.signals.char_typed.connect(self._handle_char_typed)
         self.signals.stats_updated.connect(self._handle_stats)
         self.signals.typing_completed.connect(self._handle_completed)
+        self.signals.typing_error.connect(self._handle_typing_error)
 
     def _connect_typer_callbacks(self):
         """Wire typer engine callbacks to emit Qt signals (thread-safe)."""
@@ -738,10 +741,18 @@ class MainWindow(QMainWindow):
         self.typer.on_char_typed = lambda c, typed, total: self.signals.char_typed.emit(c, typed, total)
         self.typer.on_stats_update = lambda stats: self.signals.stats_updated.emit(stats)
         self.typer.on_completed = lambda stats: self.signals.typing_completed.emit(stats)
+        self.typer.on_error = lambda message: self.signals.typing_error.emit(message)
 
     def _setup_hotkeys(self):
         self.hotkey_manager.register('esc', self._emergency_stop)
-        self.hotkey_manager.start()
+        if self.hotkey_manager.start():
+            self.status_hotkey.setText("ESC = Emergency Stop")
+        else:
+            self.status_hotkey.setText("Stop button = Emergency Stop")
+            self.warning_label.setText(
+                "⚠  Place your cursor in the target application before starting. "
+                "Global ESC is unavailable on Wayland; use FakePaste's Stop button."
+            )
 
     # ─── Event Handlers ─────────────────────────────────────────
 
@@ -761,6 +772,13 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "No Text", "Please paste or type some text first.")
             return
 
+        # Validate the selected input backend before starting the countdown.
+        try:
+            self.typer.check_backend()
+        except KeyboardBackendError as exc:
+            QMessageBox.critical(self, "Keyboard Input Unavailable", str(exc))
+            return
+
         # Show confirmation
         countdown = self.typer.config.countdown_seconds
         reply = QMessageBox.information(
@@ -770,7 +788,11 @@ class MainWindow(QMainWindow):
             f"2. Place your cursor where you want to type\n\n"
             f"Text length: {len(text):,} characters\n"
             f"Estimated time: {self._format_time(self.typer.estimate_completion_time(text))}\n\n"
-            f"Press ESC at any time to emergency stop.",
+            (
+                "Press ESC at any time to emergency stop."
+                if self.hotkey_manager.active
+                else "Use FakePaste's Stop button to stop typing (global ESC is unavailable)."
+            ),
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
         )
 
@@ -870,6 +892,16 @@ class MainWindow(QMainWindow):
 
         # Accuracy
         self.stat_accuracy.set_value(f"{stats.accuracy:.1f}%")
+
+    def _handle_typing_error(self, message: str):
+        """Show input backend failures reported by the typing thread."""
+        self._set_buttons_idle()
+        self._status_timer.stop()
+        QMessageBox.critical(
+            self,
+            "Typing Failed",
+            f"FakePaste could not continue sending keyboard input.\n\n{message}",
+        )
 
     def _handle_completed(self, stats: TypingStats):
         self._set_buttons_idle()
