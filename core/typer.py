@@ -187,7 +187,7 @@ class FakePaste:
             self._pause_event.wait(timeout=0.05)
             if self._should_stop():
                 return True
-            time.sleep(min(0.02, end_time - time.time()))
+            time.sleep(max(0.0, min(0.02, end_time - time.time())))
         return False
 
     def check_backend(self):
