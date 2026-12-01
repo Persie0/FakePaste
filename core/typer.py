@@ -110,7 +110,7 @@ ADJACENT_KEYS = {
 class FakePaste:
     """
     Core engine that simulates human-like typing into any focused application.
-    Uses pynput for cross-application keystroke injection.
+    Uses a platform-specific backend for cross-application keystroke injection.
     """
 
     def __init__(self):
@@ -193,6 +193,15 @@ class FakePaste:
     def check_backend(self):
         """Check that the configured keyboard backend can send input."""
         self.keyboard.check_ready()
+
+    def close(self):
+        """Stop the typing worker and release the platform input backend."""
+        self.stop()
+        if self._thread and self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(timeout=1)
+        close_backend = getattr(self.keyboard, "close", None)
+        if callable(close_backend):
+            close_backend()
 
     def _typing_worker(self, text: str):
         """Run typing and report backend failures to the UI instead of dying silently."""
