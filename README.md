@@ -49,7 +49,7 @@ FakePaste simulates natural, human-like typing into any application. Paste your 
 ### Platform support
 - **Windows:** `pynput` keyboard input and global ESC hotkey.
 - **Linux X11:** `pynput` keyboard input and global ESC hotkey.
-- **Linux Wayland:** `ydotool` keyboard input. Wayland does not allow ordinary apps to listen for unrestricted global hotkeys, so use the Stop button in FakePaste.
+- **Linux Wayland:** `dotool` keyboard input with XKB layout support. Wayland does not allow ordinary apps to listen for unrestricted global hotkeys, so use the Stop button in FakePaste.
 
 ---
 
@@ -58,7 +58,7 @@ FakePaste simulates natural, human-like typing into any application. Paste your 
 ### Prerequisites
 - Python 3.10+ (for running from source)
 - Windows 10/11 or Linux
-- On Linux Wayland: `ydotool` and its running user service (see below)
+- On Linux Wayland: `dotool` and user access to `/dev/uinput` (see below)
 
 ### Install from Source
 
@@ -66,6 +66,14 @@ FakePaste simulates natural, human-like typing into any application. Paste your 
 # Clone the project
 git clone https://github.com/Persie0/FakePaste.git
 cd FakePaste
+
+# Create and activate a virtual environment
+python -m venv .venv
+
+# Linux:
+source .venv/bin/activate
+# Windows PowerShell:
+# .venv\\Scripts\\Activate.ps1
 
 # Install Python dependencies
 python -m pip install -r requirements.txt
@@ -184,7 +192,7 @@ FakePaste/
 
 - **ESC Key**: On Windows and X11, ESC globally stops typing. On Wayland, use FakePaste's Stop button because global key listening is restricted.
 - **Target App**: Make sure to click on the target application and place your cursor **during the countdown**.
-- **Permissions**: Windows and X11 typing do not normally require admin rights. On Linux Wayland, `ydotoold` needs access to `/dev/uinput`; configure the `input` group instead of running FakePaste as root. Some protected applications may still block synthetic input.
+- **Permissions**: Windows and X11 typing do not normally require admin rights. On Linux Wayland, `dotool` needs access to `/dev/uinput`; configure a dedicated `uinput` group instead of running FakePaste as root. Some protected applications may still block synthetic input.
 - **Unicode**: Supports Unicode characters and emojis (dependent on the target application's support).
 
 ---
@@ -193,7 +201,8 @@ FakePaste/
 
 - **Python 3.10+**
 - **PyQt6** — Modern Qt-based GUI framework
-- **pynput** — Cross-platform keyboard simulation
+- **pynput** — Keyboard simulation on Windows and X11
+- **dotool** — Layout-aware keyboard simulation on Linux Wayland
 - **PyInstaller** — Standalone executable packaging
 - **Inno Setup** — Windows installer creation
 
