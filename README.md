@@ -15,7 +15,7 @@ FakePaste simulates natural, human-like typing into any application. Paste your 
 - 📊 Real-time progress bar with percentage
 - 🔢 Live characters typed / remaining counter
 - ⌛ Predicted completion time (ETA)
-- ⚡ Global ESC hotkey for emergency stop
+- ⚡ Global ESC hotkey on Windows/X11; in-app Stop button on Wayland
 
 ### Human-like Simulation
 - 🎚 Adjustable typing speed (10-200 WPM)
@@ -130,7 +130,7 @@ Or use the installer (`FakePaste_Setup.exe`) for an installed experience with a 
 5. **A confirmation dialog appears** — click OK
 6. **Countdown begins** — quickly switch to your target application and place your cursor
 7. **Watch it type!** — the text types character by character with human-like behavior
-8. **Press ESC** at any time for emergency stop
+8. **Stop typing:** press ESC on Windows/X11, or use FakePaste's Stop button on Wayland
 
 ### Speed Presets
 
