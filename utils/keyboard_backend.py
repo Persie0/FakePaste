@@ -2,14 +2,18 @@
 Platform-specific keyboard injection for FakePaste.
 
 Wayland deliberately prevents normal desktop applications from injecting
-global keyboard events. On Wayland, FakePaste uses ydotool (uinput).
+global keyboard events. On Wayland, FakePaste uses dotool's uinput backend.
 Windows and X11 continue to use pynput.
 """
 
+import configparser
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 
 class KeyboardBackendError(RuntimeError):
@@ -25,6 +29,51 @@ def is_wayland_session() -> bool:
             or bool(os.environ.get("WAYLAND_DISPLAY"))
         )
     )
+
+
+def _detect_xkb_layout():
+    """Find a likely XKB layout, preferring explicit user configuration."""
+    layout = os.environ.get("DOTOOL_XKB_LAYOUT")
+    variant = os.environ.get("DOTOOL_XKB_VARIANT", "")
+
+    if layout:
+        return layout.split(",")[0].strip(), variant.split(",")[0].strip()
+
+    # KDE stores its configured layouts in this file. For multiple layouts,
+    # use the first configured layout; users can override it with the env var.
+    kxkbrc = Path.home() / ".config" / "kxkbrc"
+    if kxkbrc.is_file():
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            parser.read(kxkbrc, encoding="utf-8")
+            if parser.has_section("Layout"):
+                layouts = parser.get("Layout", "LayoutList", fallback="").split(",")
+                variants = parser.get("Layout", "VariantList", fallback="").split(",")
+                if layouts and layouts[0].strip():
+                    detected_variant = variants[0].strip() if variants else ""
+                    return layouts[0].strip(), detected_variant
+        except (OSError, configparser.Error):
+            pass
+
+    # Fallback to the system keyboard configuration.
+    try:
+        result = subprocess.run(
+            ["localectl", "status"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        match = re.search(r"^\s*X11 Layout:\s*(\S+)", result.stdout, re.MULTILINE)
+        if match:
+            layouts = match.group(1).split(",")
+            return layouts[0].strip(), ""
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    # dotool's default keymap is US. This is only a fallback if the system's
+    # keyboard layout could not be discovered.
+    return "us", ""
 
 
 class PynputKeyboardBackend:
@@ -43,7 +92,6 @@ class PynputKeyboardBackend:
             ) from exc
 
     def check_ready(self):
-        # Creating the controller validates the underlying pynput backend.
         return None
 
     def type_char(self, char: str):
@@ -60,76 +108,116 @@ class PynputKeyboardBackend:
         self._controller.press(self._key.backspace)
         self._controller.release(self._key.backspace)
 
+    def close(self):
+        return None
 
-class YdotoolKeyboardBackend:
-    """Keyboard backend for Linux Wayland sessions."""
 
-    name = "ydotool"
+class DotoolKeyboardBackend:
+    """Layout-aware keyboard backend for Linux Wayland sessions."""
 
-    # Linux input-event key codes.
-    KEY_ENTER = "28"
-    KEY_TAB = "15"
-    KEY_BACKSPACE = "14"
+    name = "dotool"
 
     def __init__(self):
-        # Defer missing-tool errors until Start is pressed so the UI can open.
-        self._executable = shutil.which("ydotool")
+        self._executable = shutil.which("dotool")
+        self._process = None
+        self._layout, self._variant = _detect_xkb_layout()
 
-    def _run(self, *args):
         if not self._executable:
             raise KeyboardBackendError(
-                "Wayland keyboard input requires ydotool. Install it with "
-                "'sudo pacman -S ydotool' and enable its user service."
+                "Wayland keyboard input requires dotool. On CachyOS, install "
+                "it from the AUR (for example: 'paru -S dotool'). Then ensure "
+                "your user can access /dev/uinput."
             )
 
+    def _process_error(self) -> str:
+        if not self._process:
+            return "dotool is not running."
         try:
-            result = subprocess.run(
-                [self._executable, *args],
-                check=True,
+            details = self._process.stderr.read().strip() if self._process.stderr else ""
+        except OSError:
+            details = ""
+        return details or f"dotool exited with code {self._process.returncode}."
+
+    def check_ready(self):
+        """Start one persistent dotool process and validate that it stays alive."""
+        if self._process and self._process.poll() is None:
+            return
+
+        env = os.environ.copy()
+        env["DOTOOL_XKB_LAYOUT"] = self._layout
+        if self._variant:
+            env["DOTOOL_XKB_VARIANT"] = self._variant
+
+        try:
+            self._process = subprocess.Popen(
+                [self._executable],
+                stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
-                timeout=5,
+                bufsize=1,
+                env=env,
             )
-        except subprocess.TimeoutExpired as exc:
-            raise KeyboardBackendError(
-                "ydotool did not respond. Check that ydotool.service is running."
-            ) from exc
-        except subprocess.CalledProcessError as exc:
-            details = (exc.stderr or "").strip()
-            hint = (
-                " Check that 'systemctl --user status ydotool.service' is "
-                "healthy and that your user can access /dev/uinput."
-            )
-            raise KeyboardBackendError(
-                f"ydotool failed{': ' + details if details else '.'}{hint}"
-            ) from exc
+            # dotool needs a moment to create its virtual input device.
+            time.sleep(0.25)
+            if self._process.poll() is not None:
+                raise KeyboardBackendError(
+                    f"dotool could not initialize keyboard input: {self._process_error()} "
+                    "Check /dev/uinput permissions and your input-group membership."
+                )
         except OSError as exc:
-            raise KeyboardBackendError(f"Could not run ydotool: {exc}") from exc
-        return result
+            raise KeyboardBackendError(f"Could not start dotool: {exc}") from exc
 
-    def check_ready(self):
-        # Key code 0 is KEY_RESERVED and does not produce a visible key press.
-        # This verifies that the client can reach the daemon before countdown.
-        self._run("key", "0:0")
+    def _send(self, command: str):
+        self.check_ready()
+        try:
+            self._process.stdin.write(command + "\n")
+            self._process.stdin.flush()
+        except (BrokenPipeError, OSError) as exc:
+            raise KeyboardBackendError(
+                f"dotool stopped while typing: {self._process_error()}"
+            ) from exc
+
+        if self._process.poll() is not None:
+            raise KeyboardBackendError(
+                f"dotool stopped while typing: {self._process_error()}"
+            )
 
     def type_char(self, char: str):
         if char == "\n":
-            self._run("key", f"{self.KEY_ENTER}:1", f"{self.KEY_ENTER}:0")
+            self._send("key enter")
         elif char == "\t":
-            self._run("key", f"{self.KEY_TAB}:1", f"{self.KEY_TAB}:0")
+            self._send("key tab")
+        elif char == " ":
+            self._send("key space")
         else:
-            # '--' prevents characters such as '-' from being parsed as options.
-            self._run("type", "--key-delay", "0", "--", char)
+            # dotool resolves text through XKB, including non-US layouts.
+            self._send("type " + char)
 
     def press_backspace(self):
-        self._run("key", f"{self.KEY_BACKSPACE}:1", f"{self.KEY_BACKSPACE}:0")
+        self._send("key backspace")
+
+    def close(self):
+        if not self._process:
+            return
+        try:
+            if self._process.stdin:
+                self._process.stdin.close()
+            self._process.wait(timeout=1)
+        except (OSError, subprocess.TimeoutExpired):
+            self._process.terminate()
+            try:
+                self._process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+        finally:
+            self._process = None
 
 
 def create_keyboard_backend():
     """Choose the backend without importing pynput on Wayland."""
     if is_wayland_session():
-        return YdotoolKeyboardBackend()
+        return DotoolKeyboardBackend()
 
     if sys.platform in ("win32", "linux"):
         return PynputKeyboardBackend()
