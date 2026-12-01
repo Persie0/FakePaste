@@ -11,7 +11,7 @@ from enum import Enum
 from dataclasses import dataclass, field
 from typing import Optional, Callable
 
-from pynput.keyboard import Controller, Key
+from utils.keyboard_backend import create_keyboard_backend
 
 
 class TypingState(Enum):
@@ -114,7 +114,7 @@ class FakePaste:
     """
 
     def __init__(self):
-        self.keyboard = Controller()
+        self.keyboard = create_keyboard_backend()
         self.config = TypingConfig()
         self.stats = TypingStats()
         self.state = TypingState.IDLE
@@ -130,6 +130,7 @@ class FakePaste:
         self.on_char_typed: Optional[Callable[[str, int, int], None]] = None
         self.on_stats_update: Optional[Callable[[TypingStats], None]] = None
         self.on_completed: Optional[Callable[[TypingStats], None]] = None
+        self.on_error: Optional[Callable[[str], None]] = None
 
     def _set_state(self, state: TypingState):
         self.state = state
@@ -145,7 +146,7 @@ class FakePaste:
         self._pause_event.set()
         self.stats = TypingStats(total_chars=len(text))
 
-        self._thread = threading.Thread(target=self._typing_loop, args=(text,), daemon=True)
+        self._thread = threading.Thread(target=self._typing_worker, args=(text,), daemon=True)
         self._thread.start()
 
     def pause(self):
@@ -188,6 +189,20 @@ class FakePaste:
                 return True
             time.sleep(min(0.02, end_time - time.time()))
         return False
+
+    def check_backend(self):
+        """Check that the configured keyboard backend can send input."""
+        self.keyboard.check_ready()
+
+    def _typing_worker(self, text: str):
+        """Run typing and report backend failures to the UI instead of dying silently."""
+        try:
+            self._typing_loop(text)
+        except Exception as exc:
+            self.stats.end_time = time.time()
+            self._set_state(TypingState.STOPPED)
+            if self.on_error:
+                self.on_error(str(exc))
 
     def _typing_loop(self, text: str):
         """Main typing loop running in a separate thread."""
@@ -384,8 +399,7 @@ class FakePaste:
 
         # --- Phase 3: Backspace each wrong character ---
         for _ in range(burst):
-            self.keyboard.press(Key.backspace)
-            self.keyboard.release(Key.backspace)
+            self.keyboard.press_backspace()
             self.stats.corrections_made += 1
             self.stats.actual_keystrokes += 1
             # Small delay between backspaces (feels more human)
@@ -401,23 +415,8 @@ class FakePaste:
         return False  # Continue normally — caller will type the correct char
 
     def _type_char(self, char: str):
-        """Type a single character using pynput."""
-        if char == '\n':
-            self.keyboard.press(Key.enter)
-            self.keyboard.release(Key.enter)
-        elif char == '\t':
-            self.keyboard.press(Key.tab)
-            self.keyboard.release(Key.tab)
-        else:
-            try:
-                self.keyboard.type(char)
-            except Exception:
-                # Fallback for special/unicode characters
-                try:
-                    self.keyboard.press(char)
-                    self.keyboard.release(char)
-                except Exception:
-                    pass
+        """Type one character through the active platform backend."""
+        self.keyboard.type_char(char)
 
     def estimate_completion_time(self, text: str) -> float:
         """Estimate total typing time in seconds."""
