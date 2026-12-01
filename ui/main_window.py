@@ -1130,7 +1130,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Clean up on window close."""
-        self.typer.stop()
+        self.typer.close()
         self.hotkey_manager.stop()
         self._status_timer.stop()
         # Auto-save settings
