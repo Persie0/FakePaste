@@ -122,12 +122,7 @@ class DotoolKeyboardBackend:
         self._process = None
         self._layout, self._variant = _detect_xkb_layout()
 
-        if not self._executable:
-            raise KeyboardBackendError(
-                "Wayland keyboard input requires dotool. On CachyOS, install "
-                "it from the AUR (for example: 'paru -S dotool'). Then ensure "
-                "your user can access /dev/uinput."
-            )
+        # Defer dependency errors until Start is pressed so the UI can open.
 
     def _process_error(self) -> str:
         if not self._process:
