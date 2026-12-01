@@ -73,7 +73,7 @@ python -m venv .venv
 # Linux:
 source .venv/bin/activate
 # Windows PowerShell:
-# .venv\\Scripts\\Activate.ps1
+# .venv\Scripts\Activate.ps1
 
 # Install Python dependencies
 python -m pip install -r requirements.txt
