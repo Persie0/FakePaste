@@ -72,14 +72,16 @@ class YdotoolKeyboardBackend:
     KEY_BACKSPACE = "14"
 
     def __init__(self):
+        # Defer missing-tool errors until Start is pressed so the UI can open.
         self._executable = shutil.which("ydotool")
+
+    def _run(self, *args):
         if not self._executable:
             raise KeyboardBackendError(
                 "Wayland keyboard input requires ydotool. Install it with "
                 "'sudo pacman -S ydotool' and enable its user service."
             )
 
-    def _run(self, *args):
         try:
             result = subprocess.run(
                 [self._executable, *args],
