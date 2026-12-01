@@ -135,6 +135,12 @@ class DotoolKeyboardBackend:
 
     def check_ready(self):
         """Start one persistent dotool process and validate that it stays alive."""
+        if not self._executable:
+            raise KeyboardBackendError(
+                "Wayland keyboard input requires dotool. On CachyOS, install "
+                "it from the AUR (for example: 'paru -S dotool'). Then ensure "
+                "your user can access /dev/uinput."
+            )
         if self._process and self._process.poll() is None:
             return
 
