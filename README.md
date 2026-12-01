@@ -76,21 +76,34 @@ python main.py
 
 ### Linux Wayland setup (CachyOS / Arch Linux)
 
-Wayland blocks the keyboard injection method used by `pynput`. FakePaste uses `ydotool` instead:
+Wayland blocks the keyboard injection method used by `pynput`. FakePaste uses `dotool` on Wayland because it supports XKB keyboard layouts:
 
 ```bash
-sudo pacman -S ydotool
-sudo usermod -aG input "$USER"
-systemctl --user enable --now ydotool.service
+# Install dotool from the AUR (using paru or yay)
+paru -S dotool
+
+# Give dotool access to the virtual-input device without running FakePaste as root
+sudo groupadd -f uinput
+sudo usermod -aG uinput "$USER"
+echo 'KERNEL=="uinput", GROUP="uinput", MODE="0660", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/80-uinput.rules
+sudo udevadm control --reload-rules
+sudo modprobe uinput
+sudo udevadm trigger /dev/uinput
 ```
 
-Log out and back in after adding your user to the `input` group. Then verify that the daemon works by focusing a text field and running:
+Log out and back in after adding your user to the `uinput` group. Then verify that dotool works by focusing a text field and running:
 
 ```bash
-ydotool type "FakePaste test"
+echo 'type FakePaste test' | dotool
 ```
 
-The Arch `ydotool` package supplies the uinput udev rule. If `/dev/uinput` is unavailable or permission is denied, check that rule and your `input` group membership. Do not run FakePaste with `sudo`.
+FakePaste reads the first configured KDE keyboard layout from `~/.config/kxkbrc`, or falls back to `localectl`. If it detects the wrong layout, set it explicitly before launching the app. For an Austrian layout, for example:
+
+```bash
+DOTOOL_XKB_LAYOUT=at python main.py
+```
+
+Do not run FakePaste with `sudo`.
 
 ### Run the Standalone EXE
 
